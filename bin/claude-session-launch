@@ -1,0 +1,115 @@
+#!/bin/zsh
+# Claude Code AutoStart launcher.
+# Modes: plain = native Claude Code, latest = CLI-WeChat-Bridge latest session,
+#        new = CLI-WeChat-Bridge new session. No argument reads a one-shot flag
+#        written by the Finder/Trae services; default is latest.
+
+set -u
+
+FLAG_ROOT="${CLAUDE_AUTOSTART_FLAG_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/claude-autostart/flags}"
+FLAG_TTL="${CLAUDE_AUTOSTART_FLAG_TTL:-120}"
+
+usage() {
+  cat <<'USAGE'
+用法: claude-session-launch [plain|latest|new]
+
+  plain    启动原生 Claude Code，不接微信桥接
+  latest   启动 CLI-WeChat-Bridge 的 wechat-claude，恢复该目录最近会话
+  new      启动 CLI-WeChat-Bridge 的 wechat-claude，新开空白会话
+  无参数   读取 Finder/Trae 的一次性标记；没有标记时等同 latest
+
+环境变量:
+  CLAUDE_BIN                 覆盖 claude 可执行文件路径
+  WECHAT_CLAUDE_BIN          覆盖 wechat-claude 可执行文件路径
+  NODE_BIN                   覆盖 node 可执行文件路径
+  CLAUDE_AUTOSTART_FLAG_DIR  覆盖一次性标记目录
+  CLAUDE_AUTOSTART_FLAG_TTL  标记有效期秒数，默认 120
+USAGE
+}
+
+mode="${1:-}"
+if (( $# > 1 )); then
+  usage >&2
+  exit 2
+fi
+case "$mode" in
+  ""|plain|latest|new) ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+if [[ -z "$mode" ]]; then
+  key=$(printf '%s' "$(pwd -P)" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')
+  flag="$FLAG_ROOT/$key"
+  mode=latest
+  if [[ -f "$flag" ]]; then
+    now=$(/bin/date +%s)
+    ts=$(/usr/bin/stat -f %m "$flag" 2>/dev/null || echo 0)
+    content=$(/usr/bin/tr -d '[:space:]' < "$flag" 2>/dev/null || true)
+    /bin/rm -f "$flag"
+    if (( now - ts <= FLAG_TTL )); then
+      case "$content" in
+        plain) mode=plain ;;
+        new) mode=new ;;
+        "") mode=latest ;;
+      esac
+    fi
+  fi
+fi
+
+find_cmd() {
+  local name="$1"
+  shift
+  local candidate
+  candidate=$(command -v "$name" 2>/dev/null || true)
+  if [[ -n "$candidate" ]]; then
+    print -r -- "$candidate"
+    return 0
+  fi
+  for candidate in "$@"; do
+    if [[ -x "$candidate" ]]; then
+      print -r -- "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+case "$mode" in
+  plain)
+    claude_bin="${CLAUDE_BIN:-$(find_cmd claude \
+      "$HOME/.local/bin/claude" \
+      "$HOME/.npm-global/bin/claude" \
+      /opt/homebrew/bin/claude \
+      /usr/local/bin/claude || true)}"
+    if [[ -z "$claude_bin" || ! -x "$claude_bin" ]]; then
+      print -u2 -- "找不到 claude。请安装 Claude Code，或设置 CLAUDE_BIN。"
+      exit 1
+    fi
+    exec "$claude_bin"
+    ;;
+  latest|new)
+    wechat_bin="${WECHAT_CLAUDE_BIN:-$(find_cmd wechat-claude \
+      "$HOME/.npm-global/bin/wechat-claude" \
+      /opt/homebrew/bin/wechat-claude \
+      /usr/local/bin/wechat-claude || true)}"
+    if [[ -z "$wechat_bin" || ! -x "$wechat_bin" ]]; then
+      print -u2 -- "找不到 wechat-claude。请先安装 CLI-WeChat-Bridge，或设置 WECHAT_CLAUDE_BIN。"
+      print -u2 -- "项目地址: https://github.com/piaomiaoguying/claude-code-wechat-bridge"
+      exit 1
+    fi
+    node_bin="${NODE_BIN:-$(find_cmd node \
+      /opt/homebrew/bin/node \
+      /usr/local/bin/node \
+      "$HOME/.nvm/current/bin/node" || true)}"
+    if [[ -z "$node_bin" || ! -x "$node_bin" ]]; then
+      print -u2 -- "找不到 node。请安装 Node.js，或设置 NODE_BIN。"
+      exit 1
+    fi
+    if [[ "$mode" == "new" ]]; then
+      exec "$node_bin" "$wechat_bin" --session-start-mode new
+    else
+      exec "$node_bin" "$wechat_bin"
+    fi
+    ;;
+esac

@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run launcher tests
+        run: zsh tests/test-launcher.sh
+      - name: Run sidebar hook tests
+        run: zsh tests/test-sidebar-hook.sh
+      - name: Validate services and scripts
+        run: bash tests/test-services.sh

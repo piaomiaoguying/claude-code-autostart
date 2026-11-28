@@ -1,0 +1,5 @@
+{
+  "task.allowAutomaticTasks": "on",
+  "terminal.integrated.hideOnStartup": false,
+  "terminal.integrated.scrollback": 100000
+}
